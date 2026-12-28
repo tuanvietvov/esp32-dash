@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 Dash</title>
+  <style>
+    body { font: 17px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 480px; padding: 16px; }
+    button, input { font: inherit; padding: 12px; border-radius: 8px; border: 1px solid #888; box-sizing: border-box; }
+    button { background: #1450a3; color: #fff; border: 0; width: 100%; margin-top: 8px; }
+    button.alt { background: #555; }
+    input { width: 100%; }
+    #results button { background: #eee; color: #000; text-align: left; }
+    .big { font-size: 56px; font-weight: 700; margin: 8px 0 0; }
+    .muted { color: #666; font-size: 14px; }
+    #error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <button id="connect">Kết nối ESP32</button>
+  <p id="ble" class="muted">Chưa kết nối</p>
+
+  <button id="start" class="alt">Bật GPS</button>
+  <p class="big"><span id="speed">--</span> <span class="muted">km/h</span></p>
+  <p id="guidance">Chưa có tuyến đường</p>
+  <p id="weather" class="muted"></p>
+
+  <form id="search">
+    <input id="query" placeholder="Điểm đến (tên, địa chỉ hoặc 21.03,105.85)" autocomplete="off">
+    <button type="submit">Tìm đường</button>
+  </form>
+  <div id="results"></div>
+  <button id="simulate" class="alt">Chạy mô phỏng tuyến</button>
+  <button id="stop" class="alt">Huỷ tuyến</button>
+  <p id="error"></p>
+
+  <p class="muted">Vị trí của bạn được gửi tới OpenStreetMap (tìm địa điểm), OSRM (tìm đường) và
+    Open-Meteo (thời tiết). Tuyến đường là tuyến cho ô tô: xe máy cần tự tránh đường cấm.</p>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
