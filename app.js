@@ -1,5 +1,6 @@
 // Giao dien: GPS, tim duong, thoi tiet va gui du lieu sang ESP32 qua Web Bluetooth (Bluefy).
 import * as nav from './nav.js';
+import * as roads from './roads.js';
 
 const SERVICE = '6e3f0001-7a2b-4c8e-9d1a-5b0c2f9e4a10';
 const RX = '6e3f0002-7a2b-4c8e-9d1a-5b0c2f9e4a10';
@@ -10,7 +11,13 @@ const state = {
   characteristic: null, sending: false, position: null, heading: 0, speed: 0,
   route: null, destination: null, offRouteCount: 0, lastReroute: 0,
   weather: null, lastWeather: 0, simulation: null, watching: false,
+  ways: [], osmCameras: [], road: null, roadCentre: null, lastRoadFetch: 0, mapView: false,
+  myCameras: JSON.parse(localStorage.getItem('cameras') ?? '[]'),
 };
+
+const camerasNow = () => (state.position
+  ? roads.camerasAhead([...state.osmCameras, ...state.myCameras], state.position, state.heading)
+  : []);
 
 const showError = (message) => { $('error').textContent = message; };
 
@@ -72,11 +79,16 @@ function packets() {
   list.push(nav.encode.state({
     speed: state.speed,
     hasRoute: Boolean(guidance),
+    mapView: state.mapView,
+    limit: state.road?.limit,
+    heading: state.heading,
     maneuver: guidance?.code ?? 0,
     distance: guidance?.distance ?? 0,
     remaining: guidance?.remaining ?? 0,
   }));
   list.push(nav.encode.street(guidance?.street ?? ''));
+  list.push(nav.encode.currentStreet(state.road?.name ?? ''));
+  list.push(nav.encode.cameras(camerasNow()));
   list.push(nav.encode.route(guidance
     ? nav.routeWindow(state.route, guidance.s, state.position, state.heading)
     : []));
@@ -95,6 +107,11 @@ function render() {
   const guidance = currentGuidance();
   const names = ['Đi thẳng', 'Chếch phải', 'Rẽ phải', 'Ngoặt phải', 'Quay đầu',
     'Ngoặt trái', 'Rẽ trái', 'Chếch trái', 'Đến nơi', 'Vào vòng xuyến'];
+  const limit = state.road?.limit ? `giới hạn ${state.road.limit} km/h` : 'chưa có giới hạn tốc độ';
+  const ahead = camerasNow()[0];
+  $('road').textContent = `${state.road?.name || 'Chưa rõ đường'} · ${limit}`
+    + (ahead ? ` · camera sau ${Math.round(ahead.distance)} m` : '');
+  $('cameraCount').textContent = `Camera bạn đã đánh dấu: ${state.myCameras.length}`;
   $('guidance').textContent = guidance
     ? `${names[guidance.code]} sau ${Math.round(guidance.distance)} m ${guidance.street} `
       + `(còn ${(guidance.remaining / 1000).toFixed(1)} km)`
@@ -107,6 +124,8 @@ function update(position, speedKmh, heading) {
   if (heading != null) state.heading = heading;
   checkOffRoute();
   refreshWeather();
+  refreshRoads();
+  state.road = roads.matchRoad(state.ways, state.position, state.heading);
   render();
 }
 
@@ -195,6 +214,44 @@ async function refreshWeather() {
   }
 }
 
+// Tai lai du lieu duong khi da di xa tam lan tai truoc, toi da 20 giay mot lan.
+async function refreshRoads() {
+  const centre = state.roadCentre;
+  if (centre && nav.distance(centre, state.position) < 350) return;
+  if (Date.now() - state.lastRoadFetch < 20000) return;
+  state.lastRoadFetch = Date.now();
+  const at = state.position;
+  try {
+    const response = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: new URLSearchParams({ data: roads.overpassQuery(at) }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!response.ok) throw new Error(`Máy chủ trả lỗi ${response.status}`);
+    const data = roads.parseOverpass(await response.json());
+    state.ways = data.ways;
+    state.osmCameras = data.cameras;
+    state.roadCentre = at;
+    // Do lai ngay: khi dung yen co the lau moi co lan GPS tiep theo.
+    state.road = roads.matchRoad(state.ways, state.position, state.heading);
+    render();
+  } catch (error) {
+    showError(`Dữ liệu đường: ${error.message}`);
+  }
+}
+
+function saveCameras() {
+  localStorage.setItem('cameras', JSON.stringify(state.myCameras));
+  render();
+}
+
+function markCamera(kind) {
+  if (!state.position) throw new Error('Chưa có vị trí. Bấm Bật GPS trước.');
+  const { lat, lon } = state.position;
+  state.myCameras.push({ lat, lon, kind, heading: Math.round(state.heading) });
+  saveCameras();
+}
+
 // ---------- Mo phong: chay doc tuyen de thu khi ngoi mot cho ----------
 function stopSimulation() {
   clearInterval(state.simulation);
@@ -231,5 +288,15 @@ $('stop').addEventListener('click', () => run(() => {
 $('search').addEventListener('submit', (event) => {
   event.preventDefault();
   run(() => search($('query').value.trim()));
+});
+$('markRed').addEventListener('click', () => run(() => markCamera(roads.CAMERA.RED_LIGHT)));
+$('markSpeed').addEventListener('click', () => run(() => markCamera(roads.CAMERA.SPEED)));
+$('undoCamera').addEventListener('click', () => run(() => {
+  state.myCameras.pop();
+  saveCameras();
+}));
+$('view').addEventListener('click', () => {
+  state.mapView = !state.mapView;
+  $('view').textContent = state.mapView ? 'Màn đang hiện: Bản đồ' : 'Màn đang hiện: Cảnh báo';
 });
 setInterval(send, 1000);

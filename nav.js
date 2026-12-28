@@ -180,13 +180,32 @@ function packet(type, size, write) {
 const clamp = (v, low, high) => Math.max(low, Math.min(high, Math.round(v)));
 
 export const encode = {
-  state: ({ speed, hasRoute, maneuver, distance: dist, remaining }) => packet(1, 11, (v) => {
+  state: ({ speed, hasRoute, mapView, maneuver, distance: dist, remaining, limit, heading }) => packet(1, 14, (v) => {
     v.setUint8(1, clamp(speed, 0, 255));
-    v.setUint8(2, hasRoute ? 1 : 0);
+    v.setUint8(2, (hasRoute ? 1 : 0) | (mapView ? 2 : 0));
     v.setUint8(3, maneuver);
     v.setUint32(4, clamp(dist, 0, 0xffffffff), true);
     v.setUint32(8, clamp(remaining, 0, 0xffffffff), true);
+    v.setUint8(12, clamp(limit ?? 0, 0, 255));
+    v.setUint16(13, clamp(heading ?? 0, 0, 359), true);
   }),
+  cameras: (list) => {
+    const used = list.slice(0, 2);
+    return packet(6, 1 + used.length * 3, (v) => {
+      v.setUint8(1, used.length);
+      used.forEach((c, i) => {
+        v.setUint8(2 + i * 3, c.kind);
+        v.setUint16(3 + i * 3, clamp(c.distance, 0, 65535), true);
+      });
+    });
+  },
+  currentStreet: (name) => {
+    const bytes = utf8Clip(name, MAX_STREET_BYTES);
+    const out = new Uint8Array(bytes.length + 1);
+    out[0] = 7;
+    out.set(bytes, 1);
+    return out;
+  },
   street: (name) => {
     const bytes = utf8Clip(name, MAX_STREET_BYTES);
     const out = new Uint8Array(bytes.length + 1);
