@@ -2,7 +2,7 @@
 // Dinh dang goi tin phai khop voi firmware/nav/src/protocol.h (so little-endian).
 
 export const MAX_ROUTE_POINTS = 40;
-export const MAX_STREET_BYTES = 40;
+export const MAX_STREET_BYTES = 80;
 
 export const MANEUVER = {
   STRAIGHT: 0, SLIGHT_RIGHT: 1, RIGHT: 2, SHARP_RIGHT: 3, UTURN: 4,
@@ -157,10 +157,17 @@ export function routeWindow(route, s, position, heading) {
   return result;
 }
 
-// Bo dau tieng Viet (man ESP32 chua co font co dau).
-export function fold(text) {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\x20-\x7e]/g, '?');
+// Chuoi UTF-8 dang dung san (NFC), cat tai ranh gioi ky tu de khong qua limit byte.
+export function utf8Clip(text, limit) {
+  const encoder = new TextEncoder();
+  let out = '';
+  let size = 0;
+  for (const char of text.normalize('NFC')) {
+    size += encoder.encode(char).length;
+    if (size > limit) break;
+    out += char;
+  }
+  return encoder.encode(out);
 }
 
 function packet(type, size, write) {
@@ -181,7 +188,7 @@ export const encode = {
     v.setUint32(8, clamp(remaining, 0, 0xffffffff), true);
   }),
   street: (name) => {
-    const bytes = new TextEncoder().encode(fold(name).slice(0, MAX_STREET_BYTES));
+    const bytes = utf8Clip(name, MAX_STREET_BYTES);
     const out = new Uint8Array(bytes.length + 1);
     out[0] = 2;
     out.set(bytes, 1);
